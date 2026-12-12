@@ -94,10 +94,17 @@ import { TranslatePipe } from '../../core/pipes/translate.pipe';
             <button
               type="button"
               [disabled]="!subject.trim() || isSubmitting()"
+              [attr.aria-busy]="isSubmitting()"
               (click)="submitFeedback()"
-              class="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold shadow-md transition-all active:scale-95"
+              class="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold shadow-md transition-all active:scale-95"
             >
-              {{ 'feedback.send' | translate }}
+              @if (isSubmitting()) {
+                <svg class="w-4 h-4 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+                  <circle cx="12" cy="12" r="10" class="opacity-25"/>
+                  <path d="M22 12a10 10 0 0 0-10-10" stroke-linecap="round"/>
+                </svg>
+              }
+              <span>{{ 'feedback.send' | translate }}</span>
             </button>
           }
         </div>
@@ -118,7 +125,7 @@ export class FeedbackModalComponent {
   readonly errorMessage = signal<string | null>(null);
 
   submitFeedback(): void {
-    if (!this.subject.trim()) return;
+    if (!this.subject.trim() || this.isSubmitting()) return;
 
     this.isSubmitting.set(true);
     this.errorMessage.set(null);
