@@ -9,6 +9,17 @@ export interface GooglePlacesPeriod {
   close?: GooglePlacesPoint | null;
 }
 
+export interface NearbyPlaceOption {
+  placeId: string;
+  name: string;
+  vicinity?: string;
+  distanceMeters?: number;
+  lat?: number;
+  lon?: number;
+  formattedAddress?: string;
+  openingHours?: GooglePlacesPeriod[];
+}
+
 export interface ToiletPhoto {
   id: number;
   toiletId?: number;

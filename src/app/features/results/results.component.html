@@ -212,6 +212,7 @@
         <app-create-wizard
           [initialCoords]="toiletState.createInitialCoords()"
           [explicitCoords]="toiletState.createExplicitCoords()"
+          [initialPlace]="toiletState.createInitialPlace()"
           (onCancel)="toiletState.closeCreateWizard()"
           (onCreated)="onToiletCreated($event)"
         />

@@ -1,5 +1,5 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { Toilet } from '../models/toilet.model';
+import { NearbyPlaceOption, Toilet } from '../models/toilet.model';
 import { DEFAULT_FILTER_SETTINGS, ToiletFilterSettings, buildApiFilterQuery } from '../models/filter-settings.model';
 import { WcInfoApiService } from './wc-info-api.service';
 import { Coordinates, LocationService } from './location.service';
@@ -26,6 +26,7 @@ export class ToiletStateService {
   readonly isCreateWizardOpen = signal<boolean>(false);
   readonly createInitialCoords = signal<Coordinates | null>(null);
   readonly createExplicitCoords = signal<boolean>(false);
+  readonly createInitialPlace = signal<NearbyPlaceOption | null>(null);
   readonly isFeedbackOpen = signal<boolean>(false);
   readonly isUpdateOpen = signal<boolean>(false);
 
@@ -205,14 +206,17 @@ export class ToiletStateService {
     }
   }
 
-  openCreateWizard(coords?: Coordinates): void {
+  openCreateWizard(coords?: Coordinates, place?: NearbyPlaceOption): void {
     this.createExplicitCoords.set(!!coords);
     this.createInitialCoords.set(coords || this.searchLocation() || this.userLocation() || this.mapCenter());
+    this.createInitialPlace.set(place ?? null);
     this.isCreateWizardOpen.set(true);
   }
 
   closeCreateWizard(): void {
     this.isCreateWizardOpen.set(false);
     this.createInitialCoords.set(null);
+    this.createExplicitCoords.set(false);
+    this.createInitialPlace.set(null);
   }
 }

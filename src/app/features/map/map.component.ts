@@ -14,7 +14,7 @@ import {
   signal
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
-import { Toilet, SummaryBounds } from '../../core/models/toilet.model';
+import { GooglePlacesPeriod, NearbyPlaceOption, Toilet, SummaryBounds } from '../../core/models/toilet.model';
 import { Coordinates } from '../../core/services/location.service';
 import { TranslatePipe } from '../../core/pipes/translate.pipe';
 import { TranslationService } from '../../core/services/translation.service';
@@ -103,6 +103,10 @@ const DARK_MAP_STYLE: google.maps.MapTypeStyle[] = [
   }
 ];
 
+export interface MapCreateEvent extends Coordinates {
+  place?: NearbyPlaceOption;
+}
+
 @Component({
   selector: 'app-map',
   standalone: true,
@@ -186,13 +190,15 @@ export class MapComponent implements OnInit, OnChanges, OnDestroy {
   @Output() boundsChange = new EventEmitter<{ south: number; west: number; north: number; east: number }>();
   @Output() toiletSelect = new EventEmitter<Toilet | null>();
   @Output() openDetails = new EventEmitter<Toilet>();
-  @Output() mapCreate = new EventEmitter<Coordinates>();
+  @Output() mapCreate = new EventEmitter<MapCreateEvent>();
 
   readonly isSatellite = signal<boolean>(false);
   readonly isMapReady = signal<boolean>(false);
 
   private googleMap?: google.maps.Map;
   private infoWindow?: any;
+  private infoWindowMode: 'toilet' | 'add_here' | 'poi' | null = null;
+  private poiRequestCounter = 0;
   private markersMap = new Map<number, google.maps.marker.AdvancedMarkerElement>();
   private summaryRectangles = new Map<number, google.maps.Rectangle>();
   private userMarker?: google.maps.marker.AdvancedMarkerElement;
@@ -264,8 +270,10 @@ export class MapComponent implements OnInit, OnChanges, OnDestroy {
     this.dragStartListener = undefined;
     this.mapClickListener = undefined;
     this.clickListener = undefined;
+    this.poiRequestCounter++;
     this.infoWindow?.close();
     this.infoWindow = undefined;
+    this.infoWindowMode = null;
     this.clearAllMarkers();
   }
 
@@ -323,6 +331,8 @@ export class MapComponent implements OnInit, OnChanges, OnDestroy {
         disableAutoPan: true
       });
       this.infoWindow.addListener('closeclick', () => {
+        this.poiRequestCounter++;
+        this.infoWindowMode = null;
         if (this.selectedToilet) {
           this.toiletSelect.emit(null);
         }
@@ -331,29 +341,44 @@ export class MapComponent implements OnInit, OnChanges, OnDestroy {
 
       // Close info window and deselect toilet when user starts dragging the map
       this.dragStartListener = this.googleMap.addListener('dragstart', () => {
+        this.poiRequestCounter++;
         this.infoWindow?.close();
+        this.infoWindowMode = null;
         if (this.selectedToilet) {
           this.toiletSelect.emit(null);
         }
       });
 
-      // On click/tap on empty map space: deselect toilet and open tooltip to add a toilet
-      this.mapClickListener = this.googleMap.addListener('click', (e: google.maps.MapMouseEvent) => {
-        if (this.selectedToilet) {
-          this.toiletSelect.emit(null);
+      // On click/tap on map: handle POI clicks with custom InfoWindow or open add-here tooltip
+      this.mapClickListener = this.googleMap.addListener(
+        'click',
+        (e: google.maps.MapMouseEvent | google.maps.IconMouseEvent) => {
+          if (this.selectedToilet) {
+            this.toiletSelect.emit(null);
+          }
+
+          const iconEvent = e as google.maps.IconMouseEvent;
+          if (iconEvent.placeId && e.latLng && this.infoWindow) {
+            iconEvent.stop();
+            this.handlePoiClick(iconEvent.placeId, e.latLng);
+            return;
+          }
+
+          this.poiRequestCounter++;
+          if (e.latLng && this.infoWindow) {
+            const lat = e.latLng.lat();
+            const lon = e.latLng.lng();
+            const content = this.createAddHereInfoWindowContent({ lat, lon });
+            this.infoWindowMode = 'add_here';
+            this.infoWindow.setContent(content);
+            this.infoWindow.setOptions({ disableAutoPan: true });
+            this.infoWindow.setPosition(e.latLng);
+            this.infoWindow.open({
+              map: this.googleMap
+            });
+          }
         }
-        if (e.latLng && this.infoWindow) {
-          const lat = e.latLng.lat();
-          const lon = e.latLng.lng();
-          const content = this.createAddHereInfoWindowContent({ lat, lon });
-          this.infoWindow.setContent(content);
-          this.infoWindow.setOptions({ disableAutoPan: true });
-          this.infoWindow.setPosition(e.latLng);
-          this.infoWindow.open({
-            map: this.googleMap
-          });
-        }
-      });
+      );
 
       // Listen for user drag and zoom interaction
       this.idleListener = this.googleMap.addListener('dragend', () => {
@@ -366,7 +391,9 @@ export class MapComponent implements OnInit, OnChanges, OnDestroy {
       // Right-click / contextmenu event
       this.clickListener = this.googleMap.addListener('rightclick', (e: google.maps.MapMouseEvent) => {
         if (e.latLng) {
+          this.poiRequestCounter++;
           this.infoWindow?.close();
+          this.infoWindowMode = null;
           this.mapCreate.emit({ lat: e.latLng.lat(), lon: e.latLng.lng() });
         }
       });
@@ -749,7 +776,182 @@ export class MapComponent implements OnInit, OnChanges, OnDestroy {
       e.preventDefault();
       e.stopPropagation();
       this.infoWindow?.close();
+      this.infoWindowMode = null;
       this.mapCreate.emit(coords);
+    });
+
+    container.appendChild(btn);
+    return container;
+  }
+
+  private handlePoiClick(placeId: string, latLng: google.maps.LatLng): void {
+    if (!this.googleMap || !this.infoWindow) return;
+
+    const requestId = ++this.poiRequestCounter;
+    const fallbackLat = latLng.lat();
+    const fallbackLon = latLng.lng();
+
+    const loadingEl = document.createElement('div');
+    loadingEl.className = 'p-2 text-xs text-gray-500 dark:text-gray-300 font-sans';
+    loadingEl.textContent = this.translationService.t('common.loading');
+
+    this.infoWindowMode = 'poi';
+    this.infoWindow.setContent(loadingEl);
+    this.infoWindow.setOptions({ disableAutoPan: true });
+    this.infoWindow.setPosition(latLng);
+    this.infoWindow.open({
+      map: this.googleMap
+    });
+
+    const showFallback = () => {
+      if (requestId !== this.poiRequestCounter || !this.googleMap || !this.infoWindow) return;
+      const fallbackPlace: NearbyPlaceOption = {
+        placeId,
+        name: '',
+        lat: fallbackLat,
+        lon: fallbackLon
+      };
+      const url = this.buildGoogleMapsPlaceUrl(placeId, '', fallbackLat, fallbackLon);
+      this.infoWindowMode = 'poi';
+      this.infoWindow.setContent(
+        this.createPoiInfoWindowContent(fallbackPlace, url, { lat: fallbackLat, lon: fallbackLon })
+      );
+      this.infoWindow.open({ map: this.googleMap });
+    };
+
+    if (typeof google === 'undefined' || !google.maps.places?.PlacesService) {
+      showFallback();
+      return;
+    }
+
+    try {
+      const service = new google.maps.places.PlacesService(this.googleMap);
+      service.getDetails(
+        {
+          placeId,
+          fields: ['place_id', 'name', 'formatted_address', 'vicinity', 'geometry', 'opening_hours', 'url']
+        },
+        (result, status) => {
+          if (requestId !== this.poiRequestCounter || !this.googleMap || !this.infoWindow) return;
+
+          if (status === google.maps.places.PlacesServiceStatus.OK && result) {
+            const lat = result.geometry?.location?.lat() ?? fallbackLat;
+            const lon = result.geometry?.location?.lng() ?? fallbackLon;
+            const name = result.name || '';
+            const formattedAddress = result.formatted_address || result.vicinity || undefined;
+            const vicinity = result.vicinity || formattedAddress;
+            const openingHours = this.parsePlaceOpeningHours(result.opening_hours?.periods);
+            const googleMapsUrl = result.url || this.buildGoogleMapsPlaceUrl(placeId, name, lat, lon);
+
+            const place: NearbyPlaceOption = {
+              placeId: result.place_id || placeId,
+              name,
+              vicinity,
+              formattedAddress,
+              lat,
+              lon,
+              openingHours
+            };
+
+            this.infoWindowMode = 'poi';
+            this.infoWindow.setContent(this.createPoiInfoWindowContent(place, googleMapsUrl, { lat, lon }));
+            this.infoWindow.setPosition({ lat, lng: lon });
+            this.infoWindow.open({ map: this.googleMap });
+          } else {
+            showFallback();
+          }
+        }
+      );
+    } catch {
+      showFallback();
+    }
+  }
+
+  private buildGoogleMapsPlaceUrl(placeId: string, name: string, lat: number, lon: number): string {
+    const query = encodeURIComponent(name || `${lat},${lon}`);
+    return `https://www.google.com/maps/search/?api=1&query=${query}&query_place_id=${encodeURIComponent(placeId)}`;
+  }
+
+  private parsePlaceOpeningHours(rawPeriods: any[] | undefined): GooglePlacesPeriod[] | undefined {
+    if (!Array.isArray(rawPeriods) || rawPeriods.length === 0) {
+      return undefined;
+    }
+
+    const parsePoint = (pt: any) => {
+      if (!pt) return { day: 0, hour: 0, minute: 0 };
+      const day = pt.day ?? 0;
+      const hour =
+        pt.hour ??
+        pt.hours ??
+        (typeof pt.time === 'string' ? parseInt(pt.time.slice(0, 2), 10) : 0);
+      const minute =
+        pt.minute ??
+        pt.minutes ??
+        (typeof pt.time === 'string' ? parseInt(pt.time.slice(2, 4), 10) : 0);
+      return { day, hour, minute };
+    };
+
+    return rawPeriods.map((p: any) => ({
+      open: parsePoint(p.open),
+      close: p.close ? parsePoint(p.close) : null
+    }));
+  }
+
+  private createPoiInfoWindowContent(
+    place: NearbyPlaceOption,
+    googleMapsUrl: string,
+    coords: Coordinates
+  ): HTMLElement {
+    const container = document.createElement('div');
+    container.className = 'p-1.5 max-w-[260px] text-left font-sans select-text';
+
+    if (place.name) {
+      const headlineEl = document.createElement('div');
+      headlineEl.className = 'font-bold text-sm text-gray-900 dark:text-white leading-tight mb-1';
+      headlineEl.textContent = place.name;
+      container.appendChild(headlineEl);
+    }
+
+    const address = place.formattedAddress || place.vicinity;
+    if (address) {
+      const addressEl = document.createElement('div');
+      addressEl.className = 'text-xs text-gray-600 dark:text-gray-300 leading-snug mb-2';
+      addressEl.textContent = address;
+      container.appendChild(addressEl);
+    }
+
+    const mapsLink = document.createElement('a');
+    mapsLink.href = googleMapsUrl;
+    mapsLink.target = '_blank';
+    mapsLink.rel = 'noopener noreferrer';
+    mapsLink.className =
+      'inline-flex items-center gap-1 text-xs font-medium text-blue-600 dark:text-blue-400 hover:underline mb-2.5';
+    mapsLink.textContent = this.translationService.t('map.viewOnGoogleMaps');
+    const extIcon = document.createElement('span');
+    extIcon.setAttribute('aria-hidden', 'true');
+    extIcon.innerHTML = '&#8599;';
+    mapsLink.appendChild(extIcon);
+    container.appendChild(mapsLink);
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className =
+      'w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 bg-purple-600 hover:bg-purple-700 active:scale-95 text-white font-semibold text-xs rounded-xl shadow-md transition-all cursor-pointer select-none';
+    btn.innerHTML = `
+      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+        <line x1="12" y1="5" x2="12" y2="19"/>
+        <line x1="5" y1="12" x2="19" y2="12"/>
+      </svg>
+      <span>${this.translationService.t('nav.addToilet')}</span>
+    `;
+
+    btn.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      this.poiRequestCounter++;
+      this.infoWindow?.close();
+      this.infoWindowMode = null;
+      this.mapCreate.emit({ lat: coords.lat, lon: coords.lon, place });
     });
 
     container.appendChild(btn);
@@ -760,10 +962,15 @@ export class MapComponent implements OnInit, OnChanges, OnDestroy {
     if (!this.googleMap || typeof google === 'undefined' || !this.infoWindow) return;
 
     if (!this.selectedToilet) {
-      this.infoWindow.close();
+      if (this.infoWindowMode === 'toilet') {
+        this.infoWindow.close();
+        this.infoWindowMode = null;
+      }
       return;
     }
 
+    this.poiRequestCounter++;
+    this.infoWindowMode = 'toilet';
     const content = this.createInfoWindowContent(this.selectedToilet);
     this.infoWindow.setContent(content);
     this.infoWindow.setOptions({ disableAutoPan: true });

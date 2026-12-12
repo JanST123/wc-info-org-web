@@ -14,6 +14,7 @@ export const TRANSLATIONS_NL: Record<string, string> = {
   'nav.urgent': 'Nood-toilet',
   'nav.currentLocation': 'Huidige locatie',
   'map.addToiletHere': 'Hier toilet toevoegen',
+  'map.viewOnGoogleMaps': 'Bekijken op Google Maps',
   'common.loading': 'Laden...',
   'common.error': 'Er is een fout opgetreden',
   'common.retry': 'Opnieuw proberen',

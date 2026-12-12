@@ -17,6 +17,7 @@ import { Coordinates, LocationService } from '../../core/services/location.servi
 import {
   AddToiletPayload,
   GooglePlacesPeriod,
+  NearbyPlaceOption,
   Toilet,
   UpdateToiletPayload
 } from '../../core/models/toilet.model';
@@ -46,16 +47,7 @@ export type WizardStepId =
   | 'comment'
   | 'success';
 
-export interface NearbyPlaceOption {
-  placeId: string;
-  name: string;
-  vicinity?: string;
-  distanceMeters?: number;
-  lat?: number;
-  lon?: number;
-  formattedAddress?: string;
-  openingHours?: GooglePlacesPeriod[];
-}
+export type { NearbyPlaceOption } from '../../core/models/toilet.model';
 
 import { EuroKeyModalComponent } from '../../shared/components/euro-key-modal/euro-key-modal.component';
 
@@ -82,6 +74,7 @@ export class CreateWizardComponent implements OnInit {
 
   @Input() initialCoords: Coordinates | null = null;
   @Input() explicitCoords: boolean | null = null;
+  @Input() initialPlace: NearbyPlaceOption | null = null;
 
   @Output() onCancel = new EventEmitter<void>();
   @Output() onCreated = new EventEmitter<Toilet>();
@@ -90,6 +83,7 @@ export class CreateWizardComponent implements OnInit {
 
   // Dynamic step identifier
   readonly currentStepId = signal<WizardStepId>('place_id');
+  private readonly hasInitialPlace = signal<boolean>(false);
 
   // Toilet creation persistence state
   readonly createdToiletId = signal<number | null>(null);
@@ -173,7 +167,7 @@ export class CreateWizardComponent implements OnInit {
 
   // Dynamic step engine
   readonly activeSteps = computed<WizardStepId[]>(() => {
-    const steps: WizardStepId[] = ['place_id', 'name'];
+    const steps: WizardStepId[] = this.hasInitialPlace() ? ['name'] : ['place_id', 'name'];
 
     if (!this.explicitCoords) {
       steps.push('sensor_location');
@@ -227,7 +221,9 @@ export class CreateWizardComponent implements OnInit {
   });
 
   readonly canGoBack = computed<boolean>(() => {
-    return this.currentStepId() !== 'place_id' && this.currentStepId() !== 'success';
+    const steps = this.activeSteps();
+    const currentIndex = steps.indexOf(this.currentStepId());
+    return currentIndex > 0 && this.currentStepId() !== 'success';
   });
 
   ngOnInit(): void {
@@ -235,7 +231,27 @@ export class CreateWizardComponent implements OnInit {
       this.lat.set(this.initialCoords.lat);
       this.lon.set(this.initialCoords.lon);
     }
-    this.fetchNearbyPlaces();
+
+    if (this.initialPlace) {
+      this.hasInitialPlace.set(true);
+      this.selectedPlace.set(this.initialPlace);
+      this.selectedPlaceNoChoice.set(false);
+
+      if (this.initialPlace.lat !== undefined && this.initialPlace.lon !== undefined && !this.explicitCoords) {
+        this.lat.set(this.initialPlace.lat);
+        this.lon.set(this.initialPlace.lon);
+      }
+
+      if (this.initialPlace.formattedAddress) {
+        this.address = this.initialPlace.formattedAddress;
+      } else if (this.initialPlace.vicinity) {
+        this.address = this.initialPlace.vicinity;
+      }
+
+      this.currentStepId.set('name');
+    } else {
+      this.fetchNearbyPlaces();
+    }
   }
 
   // --- Step 1: Nearby Places Search ---

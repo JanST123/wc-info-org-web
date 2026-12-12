@@ -14,6 +14,7 @@ export const TRANSLATIONS_EN: Record<string, string> = {
   'nav.urgent': 'Urgent WC',
   'nav.currentLocation': 'Current Location',
   'map.addToiletHere': 'Add toilet here',
+  'map.viewOnGoogleMaps': 'View on Google Maps',
   'common.loading': 'Loading...',
   'common.error': 'An error occurred',
   'common.retry': 'Retry',

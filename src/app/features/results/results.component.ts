@@ -4,7 +4,7 @@ import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import * as exifr from 'exifr';
 import { FilterBannerComponent } from '../../shared/components/filter-banner/filter-banner.component';
 import { ToiletCardComponent } from '../../shared/components/toilet-card/toilet-card.component';
-import { MapComponent } from '../map/map.component';
+import { MapComponent, MapCreateEvent } from '../map/map.component';
 import { DetailComponent } from '../detail/detail.component';
 import { CreateWizardComponent } from '../create-wizard/create-wizard.component';
 import { FeedbackModalComponent } from '../feedback/feedback-modal.component';
@@ -382,8 +382,8 @@ export class ResultsComponent implements OnInit {
     });
   }
 
-  onMapCreate(coords: Coordinates): void {
-    this.toiletState.openCreateWizard(coords);
+  onMapCreate(event: MapCreateEvent): void {
+    this.toiletState.openCreateWizard({ lat: event.lat, lon: event.lon }, event.place);
   }
 
   openAddModal(): void {
